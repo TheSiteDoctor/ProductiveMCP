@@ -99,7 +99,7 @@ function formatCustomFieldsMarkdown(
 /**
  * Fetch options for select / multi-select custom fields.
  */
-async function fetchOptions(
+export async function fetchOptions(
   client: ProductiveClient,
   customFieldId: string,
 ): Promise<FormattedCustomFieldOption[]> {

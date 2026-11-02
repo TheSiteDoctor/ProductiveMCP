@@ -9,6 +9,7 @@ import {
   OffsetSchema,
   ISO8601DateSchema,
   OptionalISO8601DateSchema,
+  CustomFieldValuesSchema,
 } from "./common.js";
 import { TASK_TYPES, PRIORITIES } from "../constants.js";
 import { TodoItemSchema } from "./todo.js";
@@ -41,6 +42,7 @@ export const CreateTaskSchema = z
     workflow_status: z.string().optional(),
     labels: z.array(z.string()).optional(),
     parent_task_id: z.string().optional(),
+    custom_fields: CustomFieldValuesSchema.optional(),
     todos: z.array(TodoItemSchema).optional(),
     response_format: ResponseFormatSchema,
   })
@@ -141,6 +143,7 @@ export const UpdateTaskSchema = z
     task_list_id: z.string().optional(),
     parent_task_id: z.string().optional().nullable(),
     labels: z.array(z.string()).optional(),
+    custom_fields: CustomFieldValuesSchema.optional(),
     response_format: ResponseFormatSchema,
   })
   .strict();
@@ -171,6 +174,7 @@ export const BatchTaskItemSchema = z
     priority: z.enum(PRIORITIES).default("Medium"),
     workflow_status: z.string().optional(),
     labels: z.array(z.string()).optional(),
+    custom_fields: CustomFieldValuesSchema.optional(),
   })
   .strict();
 

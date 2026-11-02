@@ -41,7 +41,7 @@ export interface TaskAttributes {
   updated_at: string;
   number?: number;
   type_id?: number | null;
-  custom_fields?: Record<string, string | string[] | number>;
+  custom_fields?: Record<string, string | string[] | number | null>;
 }
 
 export interface Task extends JSONAPIData<TaskAttributes> {
@@ -274,7 +274,7 @@ export interface CreateTaskPayload {
       initial_estimate?: number;
       /** 3 = milestone (as used by productive_create_milestone) */
       type_id?: number;
-      custom_fields?: Record<string, string | string[]>;
+      custom_fields?: Record<string, string | string[] | number | null>;
     };
     relationships?: {
       project?: {
@@ -324,7 +324,7 @@ export interface UpdateTaskPayload {
       initial_estimate?: number;
       remaining_time?: number;
       closed?: boolean;
-      custom_fields?: Record<string, string | string[] | number>;
+      custom_fields?: Record<string, string | string[] | number | null>;
     };
     relationships?: {
       assignee?: {
@@ -389,6 +389,10 @@ export interface FormattedTask {
   created_at: string;
   url: string | null;
   attachments: Array<import("./types/attachment.js").FormattedAttachment>;
+  /** Task Details only: custom fields other than the named ones, select options resolved to labels */
+  other_custom_fields?: Array<{ id: string; name: string; value: string }>;
+  /** Task Details only: e.g. a custom_fields value overridden by a named param */
+  warnings?: string[];
 }
 
 export interface FormattedProject {
@@ -509,6 +513,8 @@ export interface FormattedPage {
 export interface BatchTaskResult {
   success: boolean;
   task?: FormattedTask;
+  /** e.g. a custom_fields value overridden by a named param */
+  warnings?: string[];
   error?: string;
   index: number;
   title: string;

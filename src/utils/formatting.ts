@@ -708,6 +708,7 @@ export function formatTaskMarkdown(task: FormattedTask): string {
   const lines = [
     task.is_milestone ? "# Milestone Details" : "# Task Details",
     "",
+    ...(task.warnings ?? []).flatMap((w) => [`> **Warning**: ${w}`, ""]),
     `**ID**: ${task.number ? `#${task.number}` : task.id}`,
     ...(task.commit_reference ? [`**Ref**: ${task.commit_reference}`] : []),
     `**Title**: ${task.title}`,
@@ -741,6 +742,10 @@ export function formatTaskMarkdown(task: FormattedTask): string {
 
   if (task.priority) {
     lines.push(`**Priority**: ${task.priority}`);
+  }
+
+  for (const field of task.other_custom_fields ?? []) {
+    lines.push(`**${field.name}**: ${field.value}`);
   }
 
   if (task.workflow_status) {
@@ -1125,6 +1130,9 @@ export function formatBatchSummaryMarkdown(
         lines.push(`✓ **${taskNum}**: ${result.task.title}`);
         if (result.task.url) {
           lines.push(`  [View](${result.task.url})`);
+        }
+        for (const warning of result.warnings ?? []) {
+          lines.push(`  Warning: ${warning}`);
         }
         lines.push("");
       }

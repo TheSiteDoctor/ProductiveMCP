@@ -80,7 +80,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "productive_create_task",
       description:
-        'Create a single task in Productive.io. Use this to create individual tasks with specific details. For creating multiple tasks at once, use productive_create_tasks_batch instead.\n\nIMPORTANT: Both project_id and task_list_id are REQUIRED. Use productive_list_task_lists to get valid task list IDs for a project.\n\nSupports custom fields:\n- task_type: Bug, Task, Feature, Question, Meeting, Test Case\n- priority: Highest, High, Medium, Low, Lowest\n- labels: Array of label strings\n- parent_task_id: ID of parent task (for creating sub-tasks)\n\nExample:\n{\n  "title": "Fix login bug on staging",\n  "description": "Users are unable to login after password reset",\n  "project_id": "1234",\n  "task_list_id": "5678",\n  "task_type": "Bug",\n  "priority": "High",\n  "due_date": "2025-11-20"\n}',
+        'Create a single task in Productive.io. Use this to create individual tasks with specific details. For creating multiple tasks at once, use productive_create_tasks_batch instead.\n\nIMPORTANT: Both project_id and task_list_id are REQUIRED. Use productive_list_task_lists to get valid task list IDs for a project.\n\nSupports custom fields:\n- task_type: Bug, Task, Feature, Question, Meeting, Test Case\n- priority: Highest, High, Medium, Low, Lowest\n- labels: Array of label strings\n- custom_fields: any other custom field, keyed by field ID string. Single-select: option ID string. Multi-select: array of option ID strings. Use productive_list_custom_fields (customizable_type=\'tasks\') to discover IDs.\n- parent_task_id: ID of parent task (for creating sub-tasks)\n\nExample:\n{\n  "title": "Fix login bug on staging",\n  "description": "Users are unable to login after password reset",\n  "project_id": "1234",\n  "task_list_id": "5678",\n  "task_type": "Bug",\n  "priority": "High",\n  "due_date": "2025-11-20"\n}',
       inputSchema: {
         type: "object",
         properties: {
@@ -142,6 +142,19 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
               type: "string",
             },
             description: "Optional array of label strings to tag the task",
+          },
+          custom_fields: {
+            type: "object",
+            additionalProperties: {
+              anyOf: [
+                { type: "string" },
+                { type: "number" },
+                { type: "array", items: { type: "string" } },
+                { type: "null" },
+              ],
+            },
+            description:
+              "Custom field values keyed by field ID string. Single-select: option ID string. Multi-select: array of option ID strings. Number: number. Text: string. null clears a field. Use productive_list_custom_fields (customizable_type='tasks') to discover IDs. Task type, Priority and Labels are set by task_type / priority / labels, which win over custom_fields for the same field ID (with a warning in the response). On create, task_type and priority have defaults, so set those fields with the named params.",
           },
           parent_task_id: {
             type: "string",
@@ -869,6 +882,19 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
                   description:
                     "Optional array of label strings to tag the task",
                 },
+                custom_fields: {
+                  type: "object",
+                  additionalProperties: {
+                    anyOf: [
+                      { type: "string" },
+                      { type: "number" },
+                      { type: "array", items: { type: "string" } },
+                      { type: "null" },
+                    ],
+                  },
+                  description:
+                    "Custom field values keyed by field ID string. Single-select: option ID string. Multi-select: array of option ID strings. Number: number. Text: string. null clears a field. Use productive_list_custom_fields (customizable_type='tasks') to discover IDs. Task type, Priority and Labels are set by task_type / priority / labels, which win over custom_fields for the same field ID (with a warning in the response). On create, task_type and priority have defaults, so set those fields with the named params.",
+                },
               },
               required: ["title"],
             },
@@ -1017,7 +1043,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "productive_update_task",
       description:
-        'Update an existing task. You can update the title, description, dates, or mark it as complete.\n\nExample:\n{\n  "task_id": "5678",\n  "title": "Updated task title",\n  "closed": true\n}',
+        'Update an existing task. You can update the title, description, dates, or mark it as complete.\n\ncustom_fields: custom field values keyed by field ID string. Single-select: option ID string. Multi-select: array of option ID strings. Use productive_list_custom_fields (customizable_type=\'tasks\') to discover IDs. Only the fields you pass change: Productive replaces a task\'s whole custom field set on update, so this tool merges your values into the existing ones. The response lists the task\'s other custom fields with their labels.\n\nExample:\n{\n  "task_id": "5678",\n  "title": "Updated task title",\n  "closed": true\n}\n\nSet a custom field:\n{\n  "task_id": "5678",\n  "custom_fields": { "346693": "578554" }\n}',
       inputSchema: {
         type: "object",
         properties: {
@@ -1087,6 +1113,19 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
             type: "array",
             items: { type: "string" },
             description: "Optional array of label strings to tag the task",
+          },
+          custom_fields: {
+            type: "object",
+            additionalProperties: {
+              anyOf: [
+                { type: "string" },
+                { type: "number" },
+                { type: "array", items: { type: "string" } },
+                { type: "null" },
+              ],
+            },
+            description:
+              "Custom field values keyed by field ID string. Single-select: option ID string. Multi-select: array of option ID strings. Number: number. Text: string. null clears a field. Use productive_list_custom_fields (customizable_type='tasks') to discover IDs. Task type, Priority and Labels are set by task_type / priority / labels, which win over custom_fields for the same field ID (with a warning in the response). Other fields on the task are preserved.",
           },
           response_format: {
             type: "string",

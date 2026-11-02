@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.0] - 2026-11-02
+
+### Added
+
+- **`custom_fields` on `productive_create_task`, `productive_update_task` and each `productive_create_tasks_batch` item**, matching the deal tools: values keyed by field ID string (single-select: option ID string; multi-select: array of option ID strings; number: number; text: string; `null` clears a field). Task type, Priority and Labels are still set by `task_type` / `priority` / `labels`; when a named param and `custom_fields` target the same field, the named param wins and the response carries a warning. On create, `task_type` and `priority` have defaults, so they always win there.
+- Task Details (get, create and update) list every custom field other than Task type, Priority, Labels and Commit reference as **Field name**: value, with select options resolved to their labels (`other_custom_fields` in JSON). Field definitions are fetched once per process.
+
+### Changed
+
+- `productive_update_task` still merges custom fields into the task's existing values before sending: re-tested on a scratch task, Productive replaces a task's whole `custom_fields` hash on PATCH, so sending only the changed field would wipe the rest.
+
 ## [1.11.0] - 2026-10-23
 
 ### Added

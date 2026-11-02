@@ -28,6 +28,7 @@ import {
   TASK_TYPE_OPTIONS,
   PRIORITY_OPTIONS,
 } from "../constants.js";
+import { mergeTaskCustomFields } from "../utils/task-custom-fields.js";
 
 /**
  * Create multiple tasks in batch
@@ -127,8 +128,14 @@ export async function createTasksBatch(
         }
       }
 
-      if (Object.keys(customFields).length > 0) {
-        payload.data.attributes.custom_fields = customFields;
+      const { merged: mergedCustomFields, warnings } = mergeTaskCustomFields(
+        customFields,
+        taskInput.custom_fields,
+        {},
+        "create",
+      );
+      if (Object.keys(mergedCustomFields).length > 0) {
+        payload.data.attributes.custom_fields = mergedCustomFields;
       }
 
       // Determine task list ID (individual overrides default)
@@ -167,6 +174,7 @@ export async function createTasksBatch(
       results.push({
         success: true,
         task,
+        ...(warnings.length > 0 ? { warnings } : {}),
         index: i,
         title: taskInput.title,
       });

@@ -31,3 +31,13 @@ export const OptionalISO8601DateSchema = z.union([
   ISO8601DateSchema,
   z.null(),
 ]).optional();
+
+/**
+ * Custom field values keyed by field ID string. Single-select: option ID
+ * string. Multi-select: array of option ID strings. Number: number. Text:
+ * string. null clears the field.
+ */
+export const CustomFieldValuesSchema = z.record(
+  z.string(),
+  z.union([z.string(), z.number(), z.array(z.string()), z.null()]),
+);

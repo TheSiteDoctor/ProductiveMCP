@@ -36,6 +36,31 @@ import {
   LABEL_OPTIONS,
   resolveWorkflowStatusId as resolveConfiguredWorkflowStatusId,
 } from "../constants.js";
+import {
+  mergeTaskCustomFields,
+  describeOtherTaskCustomFields,
+} from "../utils/task-custom-fields.js";
+
+/**
+ * Add the Task Details extras to a formatted task: custom fields beyond the
+ * named ones (with option labels) and any warnings from the request.
+ */
+async function withTaskDetails(
+  client: ProductiveClient,
+  task: FormattedTask,
+  taskData: Task,
+  warnings: string[] = [],
+): Promise<FormattedTask> {
+  const other = await describeOtherTaskCustomFields(
+    client,
+    taskData.attributes?.custom_fields,
+  );
+  return {
+    ...task,
+    ...(other.length > 0 ? { other_custom_fields: other } : {}),
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
 
 /**
  * Cached label options fetched from the Productive API.
@@ -421,7 +446,7 @@ export async function createTask(
     };
   }
 
-  // Add custom fields (task_type, priority, labels)
+  // Add custom fields (task_type, priority, labels), then custom_fields
   const customFields: Record<string, string | string[]> = {};
 
   if (args.task_type) {
@@ -458,8 +483,14 @@ export async function createTask(
     }
   }
 
-  if (Object.keys(customFields).length > 0) {
-    payload.data.attributes.custom_fields = customFields;
+  const { merged: mergedCustomFields, warnings } = mergeTaskCustomFields(
+    customFields,
+    args.custom_fields,
+    {},
+    "create",
+  );
+  if (Object.keys(mergedCustomFields).length > 0) {
+    payload.data.attributes.custom_fields = mergedCustomFields;
   }
 
   const response = await client.post<JSONAPIResponse>("/tasks", payload, {
@@ -469,10 +500,11 @@ export async function createTask(
   const taskData = Array.isArray(response.data)
     ? response.data[0]
     : response.data;
-  const task = formatTask(
+  const task = await withTaskDetails(
+    client,
+    formatTask(taskData as Task, client.getOrgId(), response.included),
     taskData as Task,
-    client.getOrgId(),
-    response.included,
+    warnings,
   );
 
   // Create todos if provided
@@ -721,10 +753,10 @@ export async function getTask(
   const taskData = Array.isArray(response.data)
     ? response.data[0]
     : response.data;
-  const task = formatTask(
+  const task = await withTaskDetails(
+    client,
+    formatTask(taskData as Task, client.getOrgId(), response.included),
     taskData as Task,
-    client.getOrgId(),
-    response.included,
   );
 
   const result = formatResponse(task, args.response_format, () =>
@@ -777,8 +809,9 @@ export async function updateTask(
   }
 
   // Handle custom fields
-  // Productive API replaces the entire custom_fields hash on PATCH,
-  // so we must GET existing values first and merge to avoid data loss.
+  // Productive API replaces the entire custom_fields hash on PATCH
+  // (re-confirmed 2026-11-02 on a scratch task), so we must GET existing
+  // values first and merge to avoid data loss.
   const customFieldUpdates: Record<string, string | string[] | number> = {};
   let hasCustomFieldChanges = false;
 
@@ -824,6 +857,11 @@ export async function updateTask(
     hasCustomFieldChanges = true;
   }
 
+  const customFieldWarnings: string[] = [];
+  if (args.custom_fields && Object.keys(args.custom_fields).length > 0) {
+    hasCustomFieldChanges = true;
+  }
+
   if (hasCustomFieldChanges) {
     // Fetch existing custom_fields to preserve values not being updated
     const existingResponse = await client.get<JSONAPIResponse>(
@@ -835,11 +873,14 @@ export async function updateTask(
     const existingCustomFields =
       (existingTask as Task).attributes?.custom_fields || {};
 
-    // Merge: existing values as base, then apply our updates
-    attributes.custom_fields = {
-      ...existingCustomFields,
-      ...customFieldUpdates,
-    };
+    // Merge: existing values, then custom_fields, then the named params
+    const { merged, warnings } = mergeTaskCustomFields(
+      customFieldUpdates,
+      args.custom_fields,
+      existingCustomFields as Record<string, string | string[] | number | null>,
+    );
+    attributes.custom_fields = merged;
+    customFieldWarnings.push(...warnings);
   }
 
   if (Object.keys(attributes).length > 0) {
@@ -931,10 +972,11 @@ export async function updateTask(
   const taskData = Array.isArray(response.data)
     ? response.data[0]
     : response.data;
-  const task = formatTask(
+  const task = await withTaskDetails(
+    client,
+    formatTask(taskData as Task, client.getOrgId(), response.included),
     taskData as Task,
-    client.getOrgId(),
-    response.included,
+    customFieldWarnings,
   );
 
   const result = formatResponse(task, args.response_format, () =>
