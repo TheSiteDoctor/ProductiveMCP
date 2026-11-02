@@ -141,6 +141,12 @@ Productive deals have **three** value-shaped attributes:
 
 The schema also exposes `deal_value` as a **number in minor units** at the tool boundary (e.g. `60000`) and converts to the API's stringified format internally. The API reads it back as `"60000.0"`.
 
+### Option Names and Labels
+
+`src/utils/option-labels.ts` owns option ID ↔ name for every select field. Task-rendering handlers call `primeTaskOptionNames()` before `formatTask()` (which is sync), so a miss refreshes that field's options once; `Unknown (id)` only appears if it's still missing (and isn't refetched for 5 minutes). `resolveLabelOptionIds()` trims and matches case-insensitively, rejects `^\d+$` and `Unknown (id)` names, and creates behind a per-field lock with a fresh fetch first. The lock is per process: separate server processes (Claude Desktop runs two, plus each Claude Code session and CLI call) can still race, which `productive_report_duplicate_custom_field_options` surfaces. Task counts per option use `GET /tasks?filter[custom_fields][<field>]=<option id>` (open and closed).
+
+**Commit references are stamped by a Productive-side automation**, asynchronously, from a shared counter, so back-to-back creates can get the same reference. `create_tasks_batch` waits for each task's reference; separate parallel `create_task` calls are not protected.
+
 ### Task Custom Fields
 
 `custom_fields` on the task tools is merged by `mergeTaskCustomFields()` (`src/utils/task-custom-fields.ts`) in this order: the task's existing values (update only), then `custom_fields`, then the named params (`task_type`, `priority`, `labels`), so a named param wins and the response warns. **PATCH replaces the whole `custom_fields` hash** (re-confirmed 2026-11-02: PATCH `{"368336": 100}` left only that field), so `updateTask` must GET and merge first. Unknown field IDs 422 with `custom_field_not_found`, bad options with `custom_field_invalid_option`. Some projects run automations on task create (e.g. assigning the next commit reference, deriving Ball Park (£) from Ball Park), so a scratch task in a real project uses up a reference number.

@@ -12,7 +12,7 @@ import type { z } from "zod";
 import type { ProductiveClient } from "../client.js";
 import type { CustomField, JSONAPIResponse } from "../types.js";
 import { CUSTOM_FIELD_IDS } from "../constants.js";
-import { fetchOptions } from "../tools/custom-fields.js";
+import { ensureOptionNames, optionName } from "./option-labels.js";
 import type { CustomFieldValuesSchema } from "../schemas/common.js";
 
 export type CustomFieldValues = z.infer<typeof CustomFieldValuesSchema>;
@@ -63,7 +63,8 @@ export function mergeTaskCustomFields(
 
 interface TaskCustomFieldDefinition {
   name: string;
-  options: Map<string, string>;
+  /** 3 = select, 5 = multi-select */
+  dataTypeId: number;
 }
 
 let definitionsPromise: Promise<Map<string, TaskCustomFieldDefinition>> | null =
@@ -92,26 +93,21 @@ async function loadDefinitions(
     Array.isArray(response.data) ? response.data : [response.data]
   ).filter(Boolean) as CustomField[];
 
-  const skip = namedFieldIds();
   const definitions = new Map<string, TaskCustomFieldDefinition>();
   for (const field of fields) {
     if (!field.attributes) continue;
-    const options = new Map<string, string>();
-    // Options for select (3) and multi-select (5) fields shown generically.
-    // Named fields are skipped: Labels alone has hundreds of options.
-    if (!skip.has(field.id) && [3, 5].includes(field.attributes.data_type_id)) {
-      for (const option of await fetchOptions(client, field.id)) {
-        options.set(option.id, option.name);
-      }
-    }
-    definitions.set(field.id, { name: field.attributes.name, options });
+    definitions.set(field.id, {
+      name: field.attributes.name,
+      dataTypeId: field.attributes.data_type_id,
+    });
   }
   return definitions;
 }
 
 /**
- * Field definitions for tasks, fetched once per process. A failed fetch is
- * not cached, so the next call retries.
+ * Field names and types for tasks, fetched once per process (option names
+ * live in option-labels.ts, which refreshes on a miss). A failed fetch is not
+ * cached, so the next call retries.
  */
 export function getTaskCustomFieldDefinitions(
   client: ProductiveClient,
@@ -162,10 +158,22 @@ export async function describeOtherTaskCustomFields(
     // Fall back to IDs and raw values
   }
 
+  // Option names for select and multi-select values, refreshed on a miss
+  const isSelect = (id: string) =>
+    [3, 5].includes(definitions.get(id)?.dataTypeId ?? 0);
+  const wanted = new Map<string, Set<string>>();
+  for (const [id, value] of entries) {
+    if (!isSelect(id)) continue;
+    wanted.set(id, new Set((Array.isArray(value) ? value : [value]).map(String)));
+  }
+  await ensureOptionNames(client, wanted);
+
   return entries.map(([id, value]) => {
     const definition = definitions.get(id);
     const label = (v: unknown) =>
-      definition?.options.get(String(v)) ?? String(v);
+      isSelect(id)
+        ? (optionName(id, String(v)) ?? `Unknown (${v})`)
+        : String(v);
     return {
       id,
       name: definition?.name ?? `Custom field ${id}`,

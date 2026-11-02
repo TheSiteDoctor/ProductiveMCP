@@ -13,7 +13,11 @@ import type {
   FormattedCustomField,
   FormattedCustomFieldOption,
 } from "../types.js";
-import { ListCustomFieldsSchema } from "../schemas/custom-field.js";
+import {
+  ListCustomFieldsSchema,
+  ReportDuplicateCustomFieldOptionsSchema,
+} from "../schemas/custom-field.js";
+import { fetchFieldOptions, type FieldOption } from "../utils/option-labels.js";
 import { formatResponse, truncateResponse } from "../utils/formatting.js";
 
 // Productive's data_type_id → human label. Sourced from observed values in
@@ -99,7 +103,7 @@ function formatCustomFieldsMarkdown(
 /**
  * Fetch options for select / multi-select custom fields.
  */
-export async function fetchOptions(
+async function fetchOptions(
   client: ProductiveClient,
   customFieldId: string,
 ): Promise<FormattedCustomFieldOption[]> {
@@ -160,5 +164,92 @@ export async function listCustomFields(
   const result = formatResponse(fields, args.response_format, () =>
     formatCustomFieldsMarkdown(fields, total),
   );
+  return truncateResponse(result, args.response_format);
+}
+
+/**
+ * Report options in a select / multi-select field that share a name
+ * (case-insensitive, trimmed), with how many tasks use each, plus options
+ * named like an option ID or the "Unknown (id)" placeholder. Read-only: it
+ * never archives or re-points anything, so merges can be decided by hand.
+ */
+export async function reportDuplicateCustomFieldOptions(
+  client: ProductiveClient,
+  args: z.infer<typeof ReportDuplicateCustomFieldOptionsSchema>,
+): Promise<string> {
+  const fieldId = args.custom_field_id;
+  const options = await fetchFieldOptions(client, fieldId, { fresh: true });
+
+  const groups = new Map<string, FieldOption[]>();
+  for (const option of options) {
+    const key = option.name.trim().toLowerCase();
+    groups.set(key, [...(groups.get(key) ?? []), option]);
+  }
+  const duplicateGroups = [...groups.values()]
+    .filter((group) => group.length > 1)
+    .sort((a, b) => b.length - a.length || a[0].name.localeCompare(b[0].name));
+  const placeholderLike = options.filter((o) =>
+    /^Unknown \(\d+\)$|^\d+$/.test(o.name.trim()),
+  );
+
+  // One request per option; the client's rate limiter paces them
+  const taskCounts = new Map<string, number>();
+  for (const option of [...duplicateGroups.flat(), ...placeholderLike]) {
+    if (taskCounts.has(option.id)) continue;
+    const response = await client.get<JSONAPIResponse>("/tasks", {
+      [`filter[custom_fields][${fieldId}]`]: option.id,
+      "page[size]": 1,
+    });
+    taskCounts.set(option.id, response.meta?.total_count ?? 0);
+  }
+
+  // The option the label resolver picks for a name: the lowest live ID
+  const resolverPick = (group: FieldOption[]) =>
+    group
+      .filter((o) => !o.archived)
+      .sort((a, b) => Number(a.id) - Number(b.id))[0]?.id;
+  const describe = (option: FieldOption, pick?: string) => ({
+    id: option.id,
+    name: option.name,
+    archived: option.archived,
+    task_count: taskCounts.get(option.id) ?? 0,
+    ...(pick !== undefined ? { used_for_new_tasks: option.id === pick } : {}),
+  });
+
+  const report = {
+    custom_field_id: fieldId,
+    option_count: options.length,
+    duplicate_groups: duplicateGroups.map((group) => {
+      const pick = resolverPick(group);
+      return {
+        name: group[0].name.trim(),
+        count: group.length,
+        options: group.map((o) => describe(o, pick ?? "")),
+      };
+    }),
+    placeholder_like_names: placeholderLike.map((o) => describe(o)),
+  };
+
+  const result = formatResponse(report, args.response_format, () => {
+    const lines = [
+      `# Duplicate options in custom field ${fieldId}`,
+      "",
+      `${report.option_count} options (live and archived), ${report.duplicate_groups.length} names used more than once. Nothing was changed. Task counts include open and closed tasks. ★ marks the option the label resolver uses for that name (the lowest live ID).`,
+    ];
+    for (const group of report.duplicate_groups) {
+      lines.push("", `## ${group.name} (${group.count})`, "", "| Option ID | Name | Archived | Tasks |", "| --- | --- | --- | --- |");
+      for (const o of group.options) {
+        lines.push(`| ${o.id}${o.used_for_new_tasks ? " ★" : ""} | ${o.name} | ${o.archived ? "yes" : "no"} | ${o.task_count} |`);
+      }
+    }
+    if (report.placeholder_like_names.length > 0) {
+      lines.push("", "## Options named like an ID or placeholder", "", "These were created from option IDs or rendered `Unknown (id)` text passed back as label names.", "", "| Option ID | Name | Archived | Tasks |", "| --- | --- | --- | --- |");
+      for (const o of report.placeholder_like_names) {
+        lines.push(`| ${o.id} | ${o.name} | ${o.archived ? "yes" : "no"} | ${o.task_count} |`);
+      }
+    }
+    return lines.join("\n");
+  });
+
   return truncateResponse(result, args.response_format);
 }

@@ -102,7 +102,10 @@ import {
 } from "./schemas/deal.js";
 import { ListPipelinesSchema } from "./schemas/pipeline.js";
 import { ListCompaniesSchema, GetCompanySchema } from "./schemas/company.js";
-import { ListCustomFieldsSchema } from "./schemas/custom-field.js";
+import {
+  ListCustomFieldsSchema,
+  ReportDuplicateCustomFieldOptionsSchema,
+} from "./schemas/custom-field.js";
 import {
   ListRevenueDistributionsSchema,
   GetRevenueDistributionSchema,
@@ -216,7 +219,10 @@ import {
 } from "./tools/deals.js";
 import { listPipelines } from "./tools/pipelines.js";
 import { listCompanies, getCompany } from "./tools/companies.js";
-import { listCustomFields } from "./tools/custom-fields.js";
+import {
+  listCustomFields,
+  reportDuplicateCustomFieldOptions,
+} from "./tools/custom-fields.js";
 import {
   listRevenueDistributions,
   getRevenueDistribution,
@@ -450,6 +456,10 @@ export const toolRegistry: Record<string, ToolRegistryEntry> = {
   productive_get_company: { schema: GetCompanySchema, handler: getCompany },
 
   // Custom field discovery
+  productive_report_duplicate_custom_field_options: {
+    schema: ReportDuplicateCustomFieldOptionsSchema,
+    handler: reportDuplicateCustomFieldOptions,
+  },
   productive_list_custom_fields: {
     schema: ListCustomFieldsSchema,
     handler: listCustomFields,

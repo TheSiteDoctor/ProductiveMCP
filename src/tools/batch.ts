@@ -29,6 +29,42 @@ import {
   PRIORITY_OPTIONS,
 } from "../constants.js";
 import { mergeTaskCustomFields } from "../utils/task-custom-fields.js";
+import { primeTaskOptionNames } from "../utils/option-labels.js";
+
+// Some projects stamp a Commit reference (and a "[REF]" title prefix) on new
+// tasks through an asynchronous automation that reads a shared counter. Tasks
+// created back to back can read the same value, so each create waits for its
+// reference before the next one starts.
+const COMMIT_REFERENCE_WAIT_MS = 10_000;
+const COMMIT_REFERENCE_POLL_MS = 1_000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function commitReferenceOf(task: Task | undefined): string | null {
+  const value =
+    task?.attributes?.custom_fields?.[CUSTOM_FIELD_IDS.COMMIT_REFERENCE];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+/**
+ * Poll a new task until it has a Commit reference or the wait runs out.
+ * Returns the latest copy of the task either way.
+ */
+async function waitForCommitReference(
+  client: ProductiveClient,
+  task: Task,
+): Promise<Task> {
+  let latest = task;
+  const deadline = Date.now() + COMMIT_REFERENCE_WAIT_MS;
+  while (!commitReferenceOf(latest) && Date.now() < deadline) {
+    await sleep(COMMIT_REFERENCE_POLL_MS);
+    const response = await client.get<JSONAPIResponse>(`/tasks/${task.id}`);
+    latest = (
+      Array.isArray(response.data) ? response.data[0] : response.data
+    ) as Task;
+  }
+  return latest;
+}
 
 /**
  * Create multiple tasks in batch
@@ -42,6 +78,11 @@ export async function createTasksBatch(
   let failed = 0;
 
   console.error(`Starting batch creation of ${args.tasks.length} tasks...`);
+
+  // Wait for references only when the field is configured. If the first task
+  // gets none within the wait, assume this project has no automation.
+  let waitForReferences = !!CUSTOM_FIELD_IDS.COMMIT_REFERENCE;
+  let automationDetected = false;
 
   for (let i = 0; i < args.tasks.length; i++) {
     const taskInput = args.tasks[i];
@@ -160,11 +201,23 @@ export async function createTasksBatch(
         };
       }
 
-      // Create the task
+      // Create the task, then wait for its commit reference before the next
       const response = await client.post<JSONAPIResponse>("/tasks", payload);
-      const taskData = Array.isArray(response.data)
-        ? response.data[0]
-        : response.data;
+      let taskData = (
+        Array.isArray(response.data) ? response.data[0] : response.data
+      ) as Task;
+      if (waitForReferences) {
+        taskData = await waitForCommitReference(client, taskData);
+        if (commitReferenceOf(taskData)) {
+          automationDetected = true;
+        } else if (!automationDetected) {
+          waitForReferences = false;
+          console.error(
+            "No commit reference appeared within 10s; not waiting for the rest of the batch.",
+          );
+        }
+      }
+      await primeTaskOptionNames(client, [taskData]);
       const task = formatTask(
         taskData as Task,
         client.getOrgId(),
@@ -203,11 +256,35 @@ export async function createTasksBatch(
     }
   }
 
+  // Check the new tasks for clashing references
+  const created = results.filter((r) => r.success && r.task);
+  const byReference = new Map<string, string[]>();
+  for (const result of created) {
+    const ref = result.task!.commit_reference;
+    if (ref) byReference.set(ref, [...(byReference.get(ref) ?? []), result.task!.id]);
+  }
+  const duplicates = [...byReference]
+    .filter(([, ids]) => ids.length > 1)
+    .map(([commit_reference, task_ids]) => ({ commit_reference, task_ids }));
+
   const summary: BatchOperationSummary = {
     total: args.tasks.length,
     successful,
     failed,
     results,
+    ...(CUSTOM_FIELD_IDS.COMMIT_REFERENCE && created.length > 0
+      ? {
+          commit_references: {
+            automation_detected: automationDetected,
+            duplicates,
+            missing_task_ids: automationDetected
+              ? created
+                  .filter((r) => !r.task!.commit_reference)
+                  .map((r) => r.task!.id)
+              : [],
+          },
+        }
+      : {}),
   };
 
   console.error(

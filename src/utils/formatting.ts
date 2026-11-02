@@ -10,6 +10,7 @@ import {
   PRIORITY_OPTIONS,
   LABEL_OPTIONS,
 } from "../constants.js";
+import { optionName } from "./option-labels.js";
 import type {
   Board,
   BoardAttributes,
@@ -567,7 +568,10 @@ export function formatTask(
       const taskTypeEntry = Object.entries(TASK_TYPE_OPTIONS).find(
         ([, optionId]) => optionId === String(taskTypeOptionId),
       );
-      taskType = taskTypeEntry ? taskTypeEntry[0] : null;
+      // Options outside the configured set (e.g. added later) render by their Productive name
+      taskType = taskTypeEntry
+        ? taskTypeEntry[0]
+        : (optionName(CUSTOM_FIELD_IDS.TASK_TYPE, String(taskTypeOptionId)) ?? null);
     }
   }
 
@@ -580,7 +584,9 @@ export function formatTask(
       const priorityEntry = Object.entries(PRIORITY_OPTIONS).find(
         ([, optionId]) => optionId === String(priorityOptionId),
       );
-      priority = priorityEntry ? priorityEntry[0] : null;
+      priority = priorityEntry
+        ? priorityEntry[0]
+        : (optionName(CUSTOM_FIELD_IDS.PRIORITY, String(priorityOptionId)) ?? null);
     }
   }
 
@@ -677,7 +683,8 @@ export function formatTask(
       const labelIds = Array.isArray(labelValue)
         ? labelValue.map(String)
         : [String(labelValue)];
-      // Reverse lookup: option ID → label name
+      // Option ID → label name: names fetched from the API (refreshed on a
+      // miss by primeTaskOptionNames), then productive.config.json
       const reverseLookup = Object.entries(LABEL_OPTIONS).reduce(
         (acc, [name, id]) => {
           acc[id] = name;
@@ -686,7 +693,12 @@ export function formatTask(
         {} as Record<string, string>,
       );
       return labelIds
-        .map((id) => reverseLookup[id] || `Unknown (${id})`)
+        .map(
+          (id) =>
+            optionName(CUSTOM_FIELD_IDS.LABELS, id) ??
+            reverseLookup[id] ??
+            `Unknown (${id})`,
+        )
         .filter(Boolean);
     })(),
     parent_task_id:
@@ -1110,14 +1122,40 @@ export function formatPeopleListMarkdown(people: FormattedPerson[]): string {
 export function formatBatchSummaryMarkdown(
   summary: BatchOperationSummary,
 ): string {
+  const refs = summary.commit_references;
+  const refProblems =
+    !!refs && (refs.duplicates.length > 0 || refs.missing_task_ids.length > 0);
   const lines = [
-    "# Batch Task Creation Results",
+    refProblems
+      ? "# Batch Task Creation Results: commit reference problems"
+      : "# Batch Task Creation Results",
     "",
     `**Total**: ${summary.total}`,
     `**Successful**: ${summary.successful}`,
     `**Failed**: ${summary.failed}`,
     "",
   ];
+
+  if (refs && refs.duplicates.length > 0) {
+    lines.push(
+      "## ⚠ Duplicate commit references",
+      "",
+      "The project's automation gave these references to more than one task. Fix them before anyone branches or commits against them.",
+      "",
+    );
+    for (const dup of refs.duplicates) {
+      lines.push(`- **${dup.commit_reference}**: tasks ${dup.task_ids.join(", ")}`);
+    }
+    lines.push("");
+  }
+  if (refs && refs.missing_task_ids.length > 0) {
+    lines.push(
+      "## ⚠ Tasks without a commit reference",
+      "",
+      `No reference appeared within 10 seconds on: ${refs.missing_task_ids.join(", ")}`,
+      "",
+    );
+  }
 
   if (summary.successful > 0) {
     lines.push("## Successfully Created Tasks", "");
@@ -1127,7 +1165,10 @@ export function formatBatchSummaryMarkdown(
         const taskNum = result.task.number
           ? `#${result.task.number}`
           : result.task.id;
-        lines.push(`✓ **${taskNum}**: ${result.task.title}`);
+        const ref = result.task.commit_reference;
+        lines.push(
+          `✓ **${taskNum}**: ${result.task.title}${ref && !result.task.title.includes(ref) ? ` (${ref})` : ""}`,
+        );
         if (result.task.url) {
           lines.push(`  [View](${result.task.url})`);
         }

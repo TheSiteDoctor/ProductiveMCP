@@ -33,9 +33,12 @@ import {
   CUSTOM_FIELD_IDS,
   TASK_TYPE_OPTIONS,
   PRIORITY_OPTIONS,
-  LABEL_OPTIONS,
   resolveWorkflowStatusId as resolveConfiguredWorkflowStatusId,
 } from "../constants.js";
+import {
+  resolveLabelOptionIds,
+  primeTaskOptionNames,
+} from "../utils/option-labels.js";
 import {
   mergeTaskCustomFields,
   describeOtherTaskCustomFields,
@@ -61,18 +64,6 @@ async function withTaskDetails(
     ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
-
-/**
- * Cached label options fetched from the Productive API.
- * Refreshed every 5 minutes to avoid stale lookups without excessive API calls.
- */
-let labelOptionsCache: {
-  map: Record<string, string>; // lowercaseName → optionId
-  nameMap: Record<string, string>; // lowercaseName → originalName (for LABEL_OPTIONS)
-  fetchedAt: number;
-} | null = null;
-
-const LABEL_CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 
 /**
  * Per-project cache of workflow status name → ID mappings.
@@ -197,171 +188,11 @@ export async function resolveWorkflowStatusIdForProject(
 }
 
 /**
- * Fetch all label options from the Productive API with pagination support.
- * Returns a case-insensitive name→ID map and updates the LABEL_OPTIONS runtime cache.
+ * Resolve label names to option IDs, creating new options as needed. Lives
+ * in utils/option-labels.ts (per-field lock, fresh fetch on a miss); re-exported
+ * here for existing importers.
  */
-async function fetchLabelOptions(
-  client: ProductiveClient,
-): Promise<Record<string, string>> {
-  if (!CUSTOM_FIELD_IDS.LABELS) return {};
-
-  // Return cached data if fresh
-  if (
-    labelOptionsCache &&
-    Date.now() - labelOptionsCache.fetchedAt < LABEL_CACHE_TTL_MS
-  ) {
-    return labelOptionsCache.map;
-  }
-
-  const caseInsensitiveMap: Record<string, string> = {};
-  const nameMap: Record<string, string> = {};
-  let pageNumber = 1;
-  const pageSize = 200;
-
-  try {
-    while (true) {
-      const response = await client.get<JSONAPIResponse>(
-        "/custom_field_options",
-        {
-          "filter[custom_field_id]": CUSTOM_FIELD_IDS.LABELS,
-          "filter[archived]": "false",
-          "page[number]": pageNumber,
-          "page[size]": pageSize,
-        },
-      );
-
-      const items = Array.isArray(response.data)
-        ? response.data
-        : [response.data];
-
-      for (const item of items) {
-        const attrs = item?.attributes as Record<string, unknown> | undefined;
-        if (item?.id && attrs?.name) {
-          const name = attrs.name as string;
-          const lowerName = name.toLowerCase();
-          caseInsensitiveMap[lowerName] = item.id;
-          nameMap[lowerName] = name;
-          // Also update LABEL_OPTIONS for display formatting
-          LABEL_OPTIONS[name] = item.id;
-        }
-      }
-
-      // Check if more pages exist
-      const totalCount = response.meta?.total_count;
-      if (totalCount && pageNumber * pageSize < totalCount) {
-        pageNumber++;
-      } else {
-        break;
-      }
-    }
-  } catch (error) {
-    try {
-      console.error(
-        `Warning: Failed to fetch label options: ${error instanceof Error ? error.message : error}`,
-      );
-    } catch {
-      // Ignore logging errors
-    }
-  }
-
-  labelOptionsCache = {
-    map: caseInsensitiveMap,
-    nameMap,
-    fetchedAt: Date.now(),
-  };
-
-  return caseInsensitiveMap;
-}
-
-/**
- * Create a new custom field option for the labels field.
- * Returns the new option ID, or null on failure.
- * Also updates both the LABEL_OPTIONS runtime cache and the label options cache.
- */
-async function createLabelOption(
-  client: ProductiveClient,
-  name: string,
-): Promise<string | null> {
-  if (!CUSTOM_FIELD_IDS.LABELS) return null;
-
-  try {
-    const payload = {
-      data: {
-        type: "custom_field_options" as const,
-        attributes: { name },
-        relationships: {
-          custom_field: {
-            data: {
-              type: "custom_fields" as const,
-              id: CUSTOM_FIELD_IDS.LABELS,
-            },
-          },
-        },
-      },
-    };
-
-    const response = await client.post<JSONAPIResponse>(
-      "/custom_field_options",
-      payload,
-    );
-
-    const data = Array.isArray(response.data)
-      ? response.data[0]
-      : response.data;
-    if (data?.id) {
-      // Update runtime LABEL_OPTIONS for display formatting
-      LABEL_OPTIONS[name] = data.id;
-      // Update the API cache so we don't re-fetch immediately
-      if (labelOptionsCache) {
-        labelOptionsCache.map[name.toLowerCase()] = data.id;
-        labelOptionsCache.nameMap[name.toLowerCase()] = name;
-      }
-      try {
-        console.error(`Created new label option: "${name}" (ID: ${data.id})`);
-      } catch {
-        // Ignore logging errors
-      }
-      return data.id;
-    }
-
-    return null;
-  } catch (error) {
-    try {
-      console.error(
-        `Warning: Failed to create label option "${name}": ${error instanceof Error ? error.message : error}`,
-      );
-    } catch {
-      // Ignore logging errors
-    }
-    return null;
-  }
-}
-
-/**
- * Resolve label names to option IDs, creating new options as needed.
- * Fetches existing options from the Productive API (with caching) and
- * performs case-insensitive matching to avoid creating duplicates.
- */
-export async function resolveLabelOptionIds(
-  client: ProductiveClient,
-  labels: string[],
-): Promise<string[]> {
-  // Fetch current options from API (cached with 5 min TTL)
-  const existingOptions = await fetchLabelOptions(client);
-  const optionIds: string[] = [];
-
-  for (const label of labels) {
-    const existingId = existingOptions[label.toLowerCase()];
-    if (existingId) {
-      optionIds.push(existingId);
-    } else {
-      const newId = await createLabelOption(client, label);
-      if (newId) optionIds.push(newId);
-    }
-  }
-
-  return optionIds;
-}
+export { resolveLabelOptionIds };
 
 /**
  * Create a single task
@@ -500,6 +331,7 @@ export async function createTask(
   const taskData = Array.isArray(response.data)
     ? response.data[0]
     : response.data;
+  await primeTaskOptionNames(client, [taskData as Task]);
   const task = await withTaskDetails(
     client,
     formatTask(taskData as Task, client.getOrgId(), response.included),
@@ -648,6 +480,7 @@ export async function createMilestone(
   const taskData = Array.isArray(response.data)
     ? response.data[0]
     : response.data;
+  await primeTaskOptionNames(client, [taskData as Task]);
   const task = formatTask(
     taskData as Task,
     client.getOrgId(),
@@ -721,6 +554,10 @@ export async function searchTasks(
   }
 
   const response = await client.get<JSONAPIResponse>("/tasks", params);
+  await primeTaskOptionNames(
+    client,
+    (Array.isArray(response.data) ? response.data : [response.data]) as Task[],
+  );
 
   const tasks = (
     Array.isArray(response.data) ? response.data : [response.data]
@@ -753,6 +590,7 @@ export async function getTask(
   const taskData = Array.isArray(response.data)
     ? response.data[0]
     : response.data;
+  await primeTaskOptionNames(client, [taskData as Task]);
   const task = await withTaskDetails(
     client,
     formatTask(taskData as Task, client.getOrgId(), response.included),
@@ -972,6 +810,7 @@ export async function updateTask(
   const taskData = Array.isArray(response.data)
     ? response.data[0]
     : response.data;
+  await primeTaskOptionNames(client, [taskData as Task]);
   const task = await withTaskDetails(
     client,
     formatTask(taskData as Task, client.getOrgId(), response.included),
@@ -1009,6 +848,10 @@ export async function listMyTasksDueToday(
   };
 
   const response = await client.get<JSONAPIResponse>("/tasks", params);
+  await primeTaskOptionNames(
+    client,
+    (Array.isArray(response.data) ? response.data : [response.data]) as Task[],
+  );
 
   const orgId = client.getOrgId();
   const tasks = (Array.isArray(response.data) ? response.data : [response.data])

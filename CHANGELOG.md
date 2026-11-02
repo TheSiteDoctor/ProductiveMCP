@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.13.0] - 2026-11-02
+
+### Fixed
+
+- **Labels rendered as `Unknown (id)`** when the option wasn't in `productive.config.json` (e.g. Roadmap-Package, created on 29 Oct 2026). Task responses rendered option IDs from that startup map and never asked the API. Every task-rendering tool now resolves option IDs through a shared cache: on a miss it fetches that field's options (live and archived) once, and only renders `Unknown (id)` if the option still isn't there. This applies to Labels, Task type, Priority, and the other select fields (Ball Park, Work Category). Task type and Priority options outside the configured set now render by their Productive name instead of nothing.
+- **Duplicate label options.** Concurrent calls that missed the label cache each created their own option, e.g. 16 "ready-for-agent", 9 "Meeting-20260526". Label names now match case-insensitively after trimming, against a fresh fetch when the cache misses. Creation is serialised per field, so concurrent calls for a new name create one option, and the ID used is the one the API returns on a re-fetch. Where duplicates already exist, the lowest live ID is used, so every process picks the same option. If the options can't be fetched, nothing is created (previously a failed fetch cached an empty list and every label looked new).
+- **Option IDs and placeholders were being created as labels.** `labels` now rejects names like `407641` or `Unknown (478687)` with a clear error. Field 166093 holds 13 options named "407641" and two named "Unknown (…)" from this.
+- **Batch creation clashed with commit-reference automation** (26 of 28 tasks on 29 Oct 2026 shared refs). The automation is Productive-side, so `productive_create_tasks_batch` now waits up to 10 seconds after each create for the task's Commit reference before creating the next, then reports any duplicate or missing references in the response (`commit_references` in JSON). If the first task gets no reference within 10 seconds, the rest are created without waiting.
+
+### Added
+
+- `productive_report_duplicate_custom_field_options` (CLI: `report-duplicate-custom-field-options`): read-only maintenance report of options in a select or multi-select field that share a name, with the number of tasks using each, plus options named like an ID or placeholder. It never archives or re-points anything.
+
 ## [1.12.0] - 2026-11-02
 
 ### Added

@@ -525,6 +525,15 @@ export interface BatchOperationSummary {
   successful: number;
   failed: number;
   results: BatchTaskResult[];
+  /** Commit references stamped on the new tasks by the project's automation */
+  commit_references?: {
+    /** false when the batch saw no reference within the wait, so stopped waiting */
+    automation_detected: boolean;
+    /** References carried by more than one task in this batch */
+    duplicates: Array<{ commit_reference: string; task_ids: string[] }>;
+    /** Tasks with no reference after the wait (only when automation was detected) */
+    missing_task_ids: string[];
+  };
 }
 
 // Task dependency types

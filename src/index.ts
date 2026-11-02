@@ -141,7 +141,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
             items: {
               type: "string",
             },
-            description: "Optional array of label strings to tag the task",
+            description:
+              "Optional array of label names to tag the task (e.g. \"Roadmap-Package\"). Matched case-insensitively; missing labels are created. Option IDs and \"Unknown (id)\" placeholders are rejected.",
           },
           custom_fields: {
             type: "object",
@@ -815,7 +816,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "productive_create_tasks_batch",
       description:
-        'Create multiple tasks efficiently in a single operation. This is the recommended way to create multiple tasks at once. Automatically handles rate limiting and reports successes/failures.\n\nExample:\n{\n  "tasks": [\n    {"title": "Migrate database to PostgreSQL"},\n    {"title": "Update API documentation", "due_date": "2025-11-25"},\n    {"title": "Write integration tests"}\n  ],\n  "project_id": "1234"\n}',
+        'Create multiple tasks efficiently in a single operation. This is the recommended way to create multiple tasks at once. Automatically handles rate limiting and reports successes/failures.\n\nTasks are created one at a time. Where the project stamps a Commit reference on new tasks (an automation that reads a shared counter), each create waits up to 10 seconds for its reference before the next starts, because back-to-back creates can otherwise be given the same reference. The response lists any duplicate or missing references. If the first task gets no reference within 10 seconds, the rest are created without waiting.\n\nExample:\n{\n  "tasks": [\n    {"title": "Migrate database to PostgreSQL"},\n    {"title": "Update API documentation", "due_date": "2025-11-25"},\n    {"title": "Write integration tests"}\n  ],\n  "project_id": "1234"\n}',
       inputSchema: {
         type: "object",
         properties: {
@@ -880,7 +881,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
                   type: "array",
                   items: { type: "string" },
                   description:
-                    "Optional array of label strings to tag the task",
+                    "Optional array of label names to tag the task (e.g. \"Roadmap-Package\"). Matched case-insensitively; missing labels are created. Option IDs and \"Unknown (id)\" placeholders are rejected.",
                 },
                 custom_fields: {
                   type: "object",
@@ -1112,7 +1113,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           labels: {
             type: "array",
             items: { type: "string" },
-            description: "Optional array of label strings to tag the task",
+            description:
+              "Optional array of label names to tag the task (e.g. \"Roadmap-Package\"). Matched case-insensitively; missing labels are created. Option IDs and \"Unknown (id)\" placeholders are rejected.",
           },
           custom_fields: {
             type: "object",
@@ -2447,6 +2449,28 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           },
         },
         required: ["company_id"],
+      },
+    },
+    {
+      name: "productive_report_duplicate_custom_field_options",
+      description:
+        'Maintenance report (read-only): list options in a select or multi-select custom field that share a name (case-insensitive, trimmed), with the number of tasks using each, plus options named like an option ID or "Unknown (id)". Nothing is archived or re-pointed; use it to decide merges by hand. Makes one request per duplicated option, so large fields take a while.\n\nExample (the Labels field):\n{\n  "custom_field_id": "166093"\n}',
+      inputSchema: {
+        type: "object",
+        properties: {
+          custom_field_id: {
+            type: "string",
+            description:
+              "Select or multi-select custom field to check. Use productive_list_custom_fields to find IDs.",
+          },
+          response_format: {
+            type: "string",
+            enum: ["markdown", "json"],
+            description: "Response format (default: markdown)",
+            default: "markdown",
+          },
+        },
+        required: ["custom_field_id"],
       },
     },
     {

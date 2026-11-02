@@ -188,6 +188,9 @@ echo "# Meeting Notes" | productive create-page --title "Notes" --body @- --proj
 # Comma-separated arrays
 productive create-task --title "Urgent fix" --labels "Bug,Urgent" --project_id 123 --task_list_id 456
 
+# Find duplicate options in a select field (read-only), e.g. the Labels field
+productive report-duplicate-custom-field-options --custom_field_id 166093 --format markdown
+
 # Any other custom field, keyed by field ID (find IDs with list-custom-fields --customizable_type tasks)
 productive update-task --task_id 789 --custom_fields '{"346693": "578554", "368336": 3000}'
 

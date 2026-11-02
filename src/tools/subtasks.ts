@@ -11,6 +11,7 @@ import {
   formatResponse,
   truncateResponse,
 } from "../utils/formatting.js";
+import { primeTaskOptionNames } from "../utils/option-labels.js";
 
 /**
  * Format sub-tasks as markdown
@@ -86,6 +87,11 @@ export async function listSubtasks(
   }
 
   const response = await client.get<JSONAPIResponse>("/tasks", params);
+
+  await primeTaskOptionNames(
+    client,
+    (Array.isArray(response.data) ? response.data : [response.data]) as Task[],
+  );
 
   const subtasks = (
     Array.isArray(response.data) ? response.data : [response.data]

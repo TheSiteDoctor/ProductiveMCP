@@ -51,3 +51,16 @@ export const ListCustomFieldsSchema = z
     response_format: ResponseFormatSchema,
   })
   .strict();
+
+/**
+ * Schema for the duplicate option report (maintenance, read-only).
+ */
+export const ReportDuplicateCustomFieldOptionsSchema = z
+  .object({
+    custom_field_id: z
+      .string()
+      .min(1, "Custom field ID is required")
+      .describe("Select or multi-select custom field to check, e.g. the Labels field."),
+    response_format: ResponseFormatSchema,
+  })
+  .strict();
