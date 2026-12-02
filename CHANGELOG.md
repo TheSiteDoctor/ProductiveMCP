@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.12.0] - 2026-12-02
+
+### Added
+
+- Resource planner bookings: `productive_create_booking`, `productive_update_booking`, `productive_delete_booking` and `productive_list_bookings`. A booking puts a person on a budget service for a date range, optionally linked to a task. Give one amount, which sets the booking method: `hours_per_day` (method 1, sent as `time` in minutes per day), `percentage` (method 2) or `total_hours` (method 3, sent as `total_time` in minutes). `tentative: true` maps to Productive's `draft`.
+- `productive_create_task` takes an optional `booking` to add the new task to the resource planner in the same call. Each booking field falls back to the task: service to the task's `service_id`, person to `assignee_id`, dates to `start_date`/`due_date` (else today), amount to `initial_estimate` as total hours. Missing service, person or amount is rejected before anything is created; if the booking call itself fails, the task is kept and the error is reported in the result.
+- `productive_create_task` takes `service_id` to link the task to a budget service.
+- `productive_list_bookings` includes tentative bookings: it always sends `filter[with_draft]=true`, which the API needs to return drafts. Create, update, delete and the task link were checked against the live API.
+
 ## [1.11.0] - 2026-10-23
 
 ### Added

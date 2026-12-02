@@ -187,6 +187,16 @@ Results come back in position/creation order natively. The new tools omit `sort`
 
 Attachment URLs on `files.productive.io` reject the API auth headers (302 to login) but accept the API token as a `?token=` query parameter (documented under "Accessing attachments" in https://developer.productive.io/working_with_attachments.html). `ProductiveClient.downloadFile()` does this, only for `https://files.productive.io` URLs, and never logs the URL. Comment attachments are not in a task's `include=attachments`, so `productive_get_attachment` with `task_id` also pages through the task's comments. It is the one handler that returns a `ToolResult` (text and image content blocks) instead of a string; `index.ts` passes it through and the CLI prints its text blocks. See `docs/attachments.md`.
 
+### Bookings (Resource Planner)
+
+`src/tools/bookings.ts`. A booking is a person on a budget service for a date range, optionally linked to a task (`relationships.task` — confirmed to stick by a live create/read). One amount picks `booking_method_id`: 1 = hours per day (`time`, minutes per day), 2 = `percentage`, 3 = total hours (`total_time`, minutes). `hours` is read-only. `tentative` maps to `draft`. Confirmed live (create, update, delete):
+
+- **`GET /bookings` hides tentative (draft) bookings** unless `filter[with_draft]=true`. `listBookings` always sends it; `filter[draft]` then narrows to tentative/confirmed.
+- **Services are period-bound.** Retainer budgets get a new service each period, so booking an old period's service returns 422 `unavailable for booking during selected period for chosen person` (pointer `data/attributes/service`). Use the service from the current budget.
+- `/people/me` returns 404 for API tokens, so `resolveCurrentPersonId` needs `PRODUCTIVE_PERSON_ID` or `PRODUCTIVE_USER_EMAIL` for defaults to work.
+
+`productive_create_task`'s `booking` option posts the booking after the task (and todos) via `postBooking`; the schema rejects a missing service/person/amount up front, and a failed booking call is reported in the result rather than thrown, since the task already exists.
+
 ### Response Constraints
 
 All tool responses are capped at 25,000 characters (`CHARACTER_LIMIT` in constants.ts) with pagination hints when truncated.

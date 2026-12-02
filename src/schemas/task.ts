@@ -12,6 +12,7 @@ import {
 } from "./common.js";
 import { TASK_TYPES, PRIORITIES } from "../constants.js";
 import { TodoItemSchema } from "./todo.js";
+import { TaskBookingSchema, countAmounts } from "./booking.js";
 
 /**
  * Schema for creating a single task
@@ -41,10 +42,50 @@ export const CreateTaskSchema = z
     workflow_status: z.string().optional(),
     labels: z.array(z.string()).optional(),
     parent_task_id: z.string().optional(),
+    service_id: z.string().optional(),
     todos: z.array(TodoItemSchema).optional(),
+    booking: TaskBookingSchema.optional(),
     response_format: ResponseFormatSchema,
   })
-  .strict();
+  .strict()
+  .superRefine((args, ctx) => {
+    // Check the booking can be completed before anything is created.
+    const b = args.booking;
+    if (!b) return;
+    if (!b.service_id && !args.service_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["booking", "service_id"],
+        message:
+          "booking needs a service: set booking.service_id or the task's service_id",
+      });
+    }
+    if (!b.person_id && !args.assignee_id) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["booking", "person_id"],
+        message:
+          "booking needs a person: set booking.person_id or the task's assignee_id",
+      });
+    }
+    if (countAmounts(b) === 0 && !args.initial_estimate) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["booking"],
+        message:
+          "booking needs an amount: set booking.hours_per_day, booking.total_hours or booking.percentage, or the task's initial_estimate",
+      });
+    }
+    const start = b.started_on ?? args.start_date;
+    const end = b.ended_on ?? args.due_date;
+    if (start && end && end < start) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["booking", "ended_on"],
+        message: `booking would end (${end}) before it starts (${start})`,
+      });
+    }
+  });
 
 /**
  * Schema for creating a milestone

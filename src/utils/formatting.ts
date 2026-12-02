@@ -2520,7 +2520,7 @@ export function formatSingleServiceTypeMarkdown(
 /**
  * Render minutes as `Hh Mm` (e.g. 95 → "1h 35m"). Returns "0m" for zero.
  */
-function formatDuration(minutes: number | null): string {
+export function formatDuration(minutes: number | null): string {
   if (minutes === null || minutes === undefined) return "—";
   const total = Math.max(0, Math.round(minutes));
   const h = Math.floor(total / 60);
@@ -2540,7 +2540,7 @@ interface IncludedResource {
   relationships?: Record<string, unknown>;
 }
 
-function findIncluded(
+export function findIncluded(
   included: unknown[] | undefined,
   type: string,
   id: string,
@@ -2562,7 +2562,7 @@ function findIncluded(
 /**
  * Resolve a related resource ID from a JSON:API relationships block.
  */
-function relatedId(
+export function relatedId(
   relationships: Record<string, unknown> | undefined,
   key: string,
 ): string | null {
@@ -2572,7 +2572,7 @@ function relatedId(
   return rel?.data?.id ?? null;
 }
 
-function personFullName(
+export function personFullName(
   attrs: Record<string, unknown> | undefined,
 ): string | null {
   if (!attrs) return null;
