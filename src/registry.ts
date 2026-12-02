@@ -45,6 +45,12 @@ import {
   ListTimeEntriesSchema,
 } from "./schemas/time-entry.js";
 import {
+  CreateBookingSchema,
+  UpdateBookingSchema,
+  DeleteBookingSchema,
+  ListBookingsSchema,
+} from "./schemas/booking.js";
+import {
   CreateTodoSchema,
   ListTodosSchema,
   GetTodoSchema,
@@ -160,6 +166,12 @@ import {
   deleteTimeEntry,
   listTimeEntries,
 } from "./tools/time-entries.js";
+import {
+  createBooking,
+  updateBooking,
+  deleteBooking,
+  listBookings,
+} from "./tools/bookings.js";
 import { createTasksBatch } from "./tools/batch.js";
 import {
   createTodo,
@@ -548,6 +560,24 @@ export const toolRegistry: Record<string, ToolRegistryEntry> = {
   productive_list_time_entries: {
     schema: ListTimeEntriesSchema,
     handler: listTimeEntries,
+  },
+
+  // Booking (resource planner) tools
+  productive_create_booking: {
+    schema: CreateBookingSchema,
+    handler: createBooking,
+  },
+  productive_update_booking: {
+    schema: UpdateBookingSchema,
+    handler: updateBooking,
+  },
+  productive_delete_booking: {
+    schema: DeleteBookingSchema,
+    handler: deleteBooking,
+  },
+  productive_list_bookings: {
+    schema: ListBookingsSchema,
+    handler: listBookings,
   },
 
   // Task convenience tools

@@ -13,6 +13,12 @@ import type {
   CreateTodoPayload,
 } from "../types.js";
 import {
+  postBooking,
+  formatBookingMarkdown,
+  type BookingInput,
+  type FormattedBooking,
+} from "./bookings.js";
+import {
   formatTask,
   formatTaskMarkdown,
   formatTaskListMarkdown,
@@ -397,6 +403,16 @@ export async function createTask(
     };
   }
 
+  // Add optional service (budget line) relationship
+  if (args.service_id && payload.data.relationships) {
+    payload.data.relationships.service = {
+      data: {
+        type: "services",
+        id: args.service_id,
+      },
+    };
+  }
+
   // Add optional parent task relationship
   if (args.parent_task_id && payload.data.relationships) {
     payload.data.relationships.parent_task = {
@@ -544,11 +560,78 @@ export async function createTask(
     }
   }
 
-  const result = formatResponse(task, args.response_format, () =>
-    formatTaskMarkdown(task),
-  );
+  // Book the task onto the resource planner if asked. The task already
+  // exists, so a booking failure is reported rather than thrown.
+  let booking: FormattedBooking | undefined;
+  let bookingError: string | undefined;
+  if (args.booking) {
+    try {
+      booking = await postBooking(
+        client,
+        taskBookingInput(args, args.booking, task.id),
+      );
+    } catch (error) {
+      bookingError = error instanceof Error ? error.message : String(error);
+    }
+  }
+
+  const output = args.booking
+    ? { ...task, booking: booking ?? null, booking_error: bookingError }
+    : task;
+  const result = formatResponse(output, args.response_format, () => {
+    let md = formatTaskMarkdown(task);
+    if (booking) md += `
+
+${formatBookingMarkdown(booking)}`;
+    if (bookingError) {
+      md += `
+
+**Task created, but booking it on the resource planner failed:** ${bookingError}`;
+    }
+    return md;
+  });
 
   return truncateResponse(result, args.response_format);
+}
+
+/**
+ * Turn productive_create_task's `booking` option into a full booking,
+ * filling gaps from the task (schema validation guarantees service, person
+ * and amount resolve).
+ */
+export function taskBookingInput(
+  task: z.infer<typeof CreateTaskSchema>,
+  b: NonNullable<z.infer<typeof CreateTaskSchema>["booking"]>,
+  taskId: string,
+  today: string = new Date().toISOString().slice(0, 10),
+): BookingInput {
+  const hasAmount =
+    b.hours_per_day !== undefined ||
+    b.total_hours !== undefined ||
+    b.percentage !== undefined;
+
+  let startedOn = b.started_on ?? task.start_date;
+  if (!startedOn) {
+    const due = b.ended_on ?? task.due_date;
+    startedOn = due && due < today ? due : today;
+  }
+  let endedOn = b.ended_on ?? task.due_date ?? startedOn;
+  if (endedOn < startedOn) endedOn = startedOn;
+
+  return {
+    person_id: (b.person_id ?? task.assignee_id)!,
+    service_id: (b.service_id ?? task.service_id)!,
+    task_id: taskId,
+    started_on: startedOn,
+    ended_on: endedOn,
+    hours_per_day: b.hours_per_day,
+    percentage: b.percentage,
+    total_hours: hasAmount
+      ? b.total_hours
+      : (task.initial_estimate ?? 0) / 60,
+    tentative: b.tentative,
+    note: b.note,
+  };
 }
 
 /**

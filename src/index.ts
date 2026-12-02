@@ -80,7 +80,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "productive_create_task",
       description:
-        'Create a single task in Productive.io. Use this to create individual tasks with specific details. For creating multiple tasks at once, use productive_create_tasks_batch instead.\n\nIMPORTANT: Both project_id and task_list_id are REQUIRED. Use productive_list_task_lists to get valid task list IDs for a project.\n\nSupports custom fields:\n- task_type: Bug, Task, Feature, Question, Meeting, Test Case\n- priority: Highest, High, Medium, Low, Lowest\n- labels: Array of label strings\n- parent_task_id: ID of parent task (for creating sub-tasks)\n\nExample:\n{\n  "title": "Fix login bug on staging",\n  "description": "Users are unable to login after password reset",\n  "project_id": "1234",\n  "task_list_id": "5678",\n  "task_type": "Bug",\n  "priority": "High",\n  "due_date": "2025-11-20"\n}',
+        'Create a single task in Productive.io. Use this to create individual tasks with specific details. For creating multiple tasks at once, use productive_create_tasks_batch instead.\n\nIMPORTANT: Both project_id and task_list_id are REQUIRED. Use productive_list_task_lists to get valid task list IDs for a project.\n\nSupports custom fields:\n- task_type: Bug, Task, Feature, Question, Meeting, Test Case\n- priority: Highest, High, Medium, Low, Lowest\n- labels: Array of label strings\n- parent_task_id: ID of parent task (for creating sub-tasks)\n\nSet `booking` to also add the task to the resource planner, e.g. "booking": { "total_hours": 6 } with assignee_id and service_id set.\n\nExample:\n{\n  "title": "Fix login bug on staging",\n  "description": "Users are unable to login after password reset",\n  "project_id": "1234",\n  "task_list_id": "5678",\n  "task_type": "Bug",\n  "priority": "High",\n  "due_date": "2025-11-20"\n}',
       inputSchema: {
         type: "object",
         properties: {
@@ -147,6 +147,59 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
             type: "string",
             description:
               "Optional parent task ID. Use this to create a sub-task under an existing task",
+          },
+          service_id: {
+            type: "string",
+            description:
+              "Optional budget service the task is linked to for time tracking. Also the default service for `booking`.",
+          },
+          booking: {
+            type: "object",
+            description:
+              "Optional: also book this task on the resource planner. Every field falls back to the task: service_id to the task's service_id, person_id to assignee_id, started_on/ended_on to start_date/due_date (or today), and the amount to initial_estimate as total hours. Pass {} to book with all defaults. If the booking fails the task is still created and the error is reported.",
+            properties: {
+              service_id: {
+                type: "string",
+                description: "Service to book against (defaults to the task's service_id)",
+              },
+              person_id: {
+                type: "string",
+                description: "Person to book (defaults to the task's assignee_id)",
+              },
+              started_on: {
+                type: "string",
+                description: "First day, YYYY-MM-DD (defaults to start_date, else today)",
+              },
+              ended_on: {
+                type: "string",
+                description: "Last day, YYYY-MM-DD (defaults to due_date, else started_on)",
+              },
+              hours_per_day: {
+                type: "number",
+                description:
+                  "Hours booked per working day (booking method 'hours per day'). Give at most one of hours_per_day, total_hours, percentage.",
+              },
+              total_hours: {
+                type: "number",
+                description:
+                  "Total hours spread across the date range (booking method 'total hours').",
+              },
+              percentage: {
+                type: "integer",
+                description:
+                  "Percentage of the person's daily capacity, 1-100 (booking method 'percentage').",
+              },
+              tentative: {
+                type: "boolean",
+                description: "Tentative (draft) booking (default: false)",
+                default: false,
+              },
+              note: {
+                type: "string",
+                description: "Optional note shown on the booking",
+              },
+            },
+            additionalProperties: false,
           },
           todos: {
             type: "array",
@@ -3290,6 +3343,211 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           service_id: { type: "string", description: "Filter by service ID" },
           task_id: { type: "string", description: "Filter by task ID" },
           project_id: { type: "string", description: "Filter by project ID" },
+          limit: {
+            type: "number",
+            description: "Number of results to return (1-100, default: 20)",
+            default: 20,
+          },
+          offset: {
+            type: "number",
+            description: "Offset for pagination (default: 0)",
+            default: 0,
+          },
+          response_format: {
+            type: "string",
+            enum: ["markdown", "json"],
+            description: "Response format (default: markdown)",
+            default: "markdown",
+          },
+        },
+      },
+    },
+    {
+      name: "productive_create_booking",
+      description:
+        'Book a person on the resource planner (Productive scheduling) against a budget service for a date range. Give exactly one amount: hours_per_day, total_hours or percentage. Optionally link a task. tentative: true makes it a tentative (draft) booking.\n\nTo create a task and book it in one call, use productive_create_task with its `booking` option.\n\nExample:\n{\n  "service_id": "1234",\n  "person_id": "5678",\n  "task_id": "91011",\n  "started_on": "2026-12-07",\n  "ended_on": "2026-12-09",\n  "total_hours": 12\n}',
+      inputSchema: {
+        type: "object",
+        properties: {
+          service_id: {
+            type: "string",
+            description:
+              "Budget service to book against (required). Use productive_list_services to find IDs.",
+          },
+          person_id: {
+            type: "string",
+            description: "Person to book. Defaults to the authenticated user.",
+          },
+          task_id: {
+            type: "string",
+            description: "Optional task to link the booking to",
+          },
+          started_on: {
+            type: "string",
+            description: "First day of the booking, YYYY-MM-DD (required)",
+          },
+          ended_on: {
+            type: "string",
+            description:
+              "Last day of the booking, YYYY-MM-DD. Defaults to started_on.",
+          },
+          hours_per_day: {
+            type: "number",
+            description:
+              "Hours booked per working day (booking method 'hours per day'). Give exactly one of hours_per_day, total_hours, percentage.",
+          },
+          total_hours: {
+            type: "number",
+            description:
+              "Total hours spread across the date range (booking method 'total hours').",
+          },
+          percentage: {
+            type: "integer",
+            description:
+              "Percentage of the person's daily capacity, 1-100 (booking method 'percentage').",
+          },
+          tentative: {
+            type: "boolean",
+            description:
+              "Tentative (draft) booking instead of confirmed (default: false)",
+            default: false,
+          },
+          note: {
+            type: "string",
+            description: "Optional note shown on the booking",
+          },
+          response_format: {
+            type: "string",
+            enum: ["markdown", "json"],
+            description: "Response format (default: markdown)",
+            default: "markdown",
+          },
+        },
+        required: ["service_id", "started_on"],
+      },
+    },
+    {
+      name: "productive_update_booking",
+      description:
+        "Update a resource planner booking: dates, amount (giving an amount switches the booking method to match), tentative/confirmed, note, person, service or linked task. Pass task_id: null to unlink the task, note: null to clear the note.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          booking_id: {
+            type: "string",
+            description: "Booking ID (required)",
+          },
+          started_on: {
+            type: "string",
+            description: "New first day, YYYY-MM-DD",
+          },
+          ended_on: {
+            type: "string",
+            description: "New last day, YYYY-MM-DD",
+          },
+          hours_per_day: {
+            type: "number",
+            description:
+              "Hours booked per working day (booking method 'hours per day'). Give at most one of hours_per_day, total_hours, percentage.",
+          },
+          total_hours: {
+            type: "number",
+            description:
+              "Total hours spread across the date range (booking method 'total hours').",
+          },
+          percentage: {
+            type: "integer",
+            description:
+              "Percentage of the person's daily capacity, 1-100 (booking method 'percentage').",
+          },
+          tentative: {
+            type: "boolean",
+            description: "true = tentative (draft), false = confirmed",
+          },
+          note: {
+            type: ["string", "null"],
+            description: "New note, or null to clear",
+          },
+          person_id: {
+            type: "string",
+            description: "Move the booking to another person",
+          },
+          service_id: {
+            type: "string",
+            description: "Move the booking to another service",
+          },
+          task_id: {
+            type: ["string", "null"],
+            description: "Link a task, or null to unlink",
+          },
+          response_format: {
+            type: "string",
+            enum: ["markdown", "json"],
+            description: "Response format (default: markdown)",
+            default: "markdown",
+          },
+        },
+        required: ["booking_id"],
+      },
+    },
+    {
+      name: "productive_delete_booking",
+      description: "Delete a resource planner booking. Irreversible.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          booking_id: {
+            type: "string",
+            description: "Booking ID (required)",
+          },
+          response_format: {
+            type: "string",
+            enum: ["markdown", "json"],
+            description: "Response format (default: markdown)",
+            default: "markdown",
+          },
+        },
+        required: ["booking_id"],
+      },
+    },
+    {
+      name: "productive_list_bookings",
+      description:
+        'List resource planner bookings overlapping a date range (default: today to 28 days ahead). Filter by person, project, task, tentative or booking type (project or absence).\n\nExample:\n{\n  "person_id": "5678",\n  "after": "2026-12-01",\n  "before": "2026-12-31"\n}',
+      inputSchema: {
+        type: "object",
+        properties: {
+          person_id: {
+            type: "string",
+            description: "Filter by person ID",
+          },
+          project_id: {
+            type: "string",
+            description: "Filter by project ID",
+          },
+          task_id: {
+            type: "string",
+            description: "Filter by task ID",
+          },
+          after: {
+            type: "string",
+            description:
+              "Only bookings ending on or after this date, YYYY-MM-DD. Defaults to today.",
+          },
+          before: {
+            type: "string",
+            description:
+              "Only bookings starting on or before this date, YYYY-MM-DD. Defaults to 28 days from today.",
+          },
+          tentative: {
+            type: "boolean",
+            description: "true = only tentative, false = only confirmed",
+          },
+          booking_type: {
+            type: "string",
+            enum: ["project", "absence"],
+            description: "project bookings or absences",
+          },
           limit: {
             type: "number",
             description: "Number of results to return (1-100, default: 20)",

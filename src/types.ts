@@ -307,6 +307,12 @@ export interface CreateTaskPayload {
           id: string;
         };
       };
+      service?: {
+        data: {
+          type: "services";
+          id: string;
+        };
+      };
     };
   };
 }
