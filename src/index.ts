@@ -1676,7 +1676,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
     {
       name: "productive_create_comment",
       description:
-        'Create a comment on a task, deal, project, or other commentable resource. The body accepts Markdown, converted to HTML. Provide either `task_id` (shorthand for commentable_type="task") or the polymorphic `commentable_type` + `commentable_id` pair.\n\nSet `visible_to_clients: false` to post an internal comment (Productive\'s `hidden` flag), which client contacts cannot see. Defaults to true (visible to clients). Deal comments are never exported — the PDF/proposal export pulls from the deal\'s `note` field, not comments.\n\nSupported commentable types: task, deal, project, discussion, invoice, person, company, purchase_order.\n\nExample (deal):\n{\n  "commentable_type": "deal",\n  "commentable_id": "3871711",\n  "body": "Migrated from Pipedrive. Original ref: WVB-1073."\n}\n\nExample (task, internal):\n{\n  "task_id": "12345",\n  "body": "Ready for review.",\n  "visible_to_clients": false\n}',
+        'Create a comment on a task, deal, project, or other commentable resource. The body accepts Markdown, converted to HTML. Provide either `task_id` (shorthand for commentable_type="task") or the polymorphic `commentable_type` + `commentable_id` pair.\n\nComments are internal by default (Productive\'s `hidden` flag): client contacts cannot see them. Set `visible_to_clients: true` only for a reply meant for the client. Deal comments are never exported — the PDF/proposal export pulls from the deal\'s `note` field, not comments.\n\nSupported commentable types: task, deal, project, discussion, invoice, person, company, purchase_order.\n\nExample (deal):\n{\n  "commentable_type": "deal",\n  "commentable_id": "3871711",\n  "body": "Migrated from Pipedrive. Original ref: WVB-1073."\n}\n\nExample (task, visible to the client):\n{\n  "task_id": "12345",\n  "body": "This is now live.",\n  "visible_to_clients": true\n}',
       inputSchema: {
         type: "object",
         properties: {
@@ -1713,8 +1713,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           visible_to_clients: {
             type: "boolean",
             description:
-              "Set to false to post an internal comment (Productive's `hidden` flag), which client contacts cannot see. Defaults to true (visible to clients).",
-            default: true,
+              "Set to true to post a comment client contacts can see. Defaults to false: an internal comment (Productive's `hidden` flag), so status notes, PR links and agent output never reach the client by accident.",
+            default: false,
           },
           response_format: {
             type: "string",

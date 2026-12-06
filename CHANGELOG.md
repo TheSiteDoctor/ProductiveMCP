@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.14.0] - 2026-12-06
+
+### Changed
+
+- **Comments are now internal by default.** `productive_create_comment` (CLI: `create-comment`) posts with Productive's `hidden` flag unless `visible_to_clients: true` is passed. It used to default to visible, so every status note, PR link and agent update posted through the API was shown to client contacts: about 600 such comments on client projects in November 2026 alone. Pass `visible_to_clients: true` for a reply that is meant for the client. `productive_update_comment` is unchanged (it only changes visibility when told to).
+
 ## [1.13.0] - 2026-11-02
 
 ### Fixed

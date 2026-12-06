@@ -177,7 +177,7 @@ Comments can attach to `task`, `deal`, `project`, `discussion`, `invoice`, `pers
 
 The error message points at `data/attributes/commentable` when missing, but the relationship form is what works. `createComment` accepts either the legacy `task_id` shorthand or a `commentable_type` + `commentable_id` pair.
 
-**Comment visibility uses `hidden`, not `visible_to_clients`.** The MCP-facing parameter stays `visible_to_clients`, but on the wire it maps to `hidden: !visible_to_clients`. The API silently drops unknown attributes, so sending `visible_to_clients` returns 201 and creates a public comment. Reads derive `visible_to_clients` from `attrs.hidden` and `pinned` from `attrs.pinned_at` (a timestamp or null). `productive_update_comment` accepts `visible_to_clients` on its own to fix wrongly-public comments without touching the body.
+**Comment visibility uses `hidden`, not `visible_to_clients`.** The MCP-facing parameter stays `visible_to_clients`, but on the wire it maps to `hidden: !visible_to_clients`. The API silently drops unknown attributes, so sending `visible_to_clients` returns 201 and creates a public comment. Reads derive `visible_to_clients` from `attrs.hidden` and `pinned` from `attrs.pinned_at` (a timestamp or null). `productive_update_comment` accepts `visible_to_clients` on its own to fix wrongly-public comments without touching the body. `productive_create_comment` defaults to **internal** (`visible_to_clients: false`) since 1.14.0: a client-visible comment has to be asked for.
 
 **Only a comment's author can edit it.** PATCH `/comments/{id}` on someone else's comment returns 403 `access_denied`, regardless of token permissions.
 
